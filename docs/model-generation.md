@@ -265,6 +265,48 @@ node site available for control.
 See [Sensors](sensors.md#mounting-position-and-orientation) for a complete
 mounting example.
 
+## Tube Buckling in Native MuJoCo
+
+Wrap a realistic triangle truss in `BucklingTruss` to enable variable-length
+spans that can buckle in and out of the truss face. Each span uses two coupled
+axial slides and a spherical midpoint joint. The actuator and perimeter tendons
+run through the moving midpoint, so they measure developed tube length.
+
+```python
+from mujoco_truss_gen import MujocoModel, get_mujoco_spec
+from mujoco_truss_gen.mujoco_model.tube_buckling import BucklingTruss, TubeBending
+
+base = MujocoModel(get_mujoco_spec("octahedron", realistic=True))
+truss = BucklingTruss(base, TubeBending(pressure_kpa=28, length_exponent=2))
+truss.step()
+```
+
+Use `BucklingTruss.step()` to update the restoring moment and advance the native
+simulation. The elastic moment acts against the angle between the half-spans
+equally in every transverse direction. Axial twist has damping and shares the
+ball joint's soft rotation limit of 1.22 radians. It contributes no elastic
+bending moment. The midpoint spring softens once the moment reaches the estimated
+wrinkling threshold `π p r³ / 2`. Before wrinkling, stiffness is proportional
+to `(L_ref / L)**n`, where `L` is the developed length and `n` is 1 by default
+or 2 for the inverse-square variant. The nominal wrinkle angle and the
+post-wrinkle slope are prototype parameters. This model runs through the native
+MuJoCo wrapper.
+
+Reproduce the hardware-matched octahedron comparison at 28 and 56 kPa from the
+repository root:
+
+```bash
+python examples/tube_buckling_load_test.py --length-exponent 2 \
+  --csv /tmp/buckling-loads.csv --video /tmp/buckling-loads.mp4
+```
+
+The video uses MuJoCo OpenGL, Pillow 10.1 or newer, and `ffmpeg`. Omit `--video`
+to run without rendering. The 26 kg benchmark truss uses bench-specific holding
+gains. Equal downward loads are ramped at the three upper connector joints in
+5 lb increments per joint, with the paper's reported payload included at each
+pressure. The simulated fold criterion is at least 25% loss of settled mean
+top-joint height for 0.30 s.
+
 ## References
 
 - Nathan Usevitch, Isaac Weaver, and James Usevitch. "Triangle-Decomposable
