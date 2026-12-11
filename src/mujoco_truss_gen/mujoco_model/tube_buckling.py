@@ -23,6 +23,13 @@ class TubeBending:
     wrinkle_angle_rad: float = 0.12
     post_wrinkle_stiffness_fraction: float = 0.06
     length_exponent: int = 1
+    # "linear" keeps a constant post-wrinkle slope (the original prototype).
+    # "saturating" bends that branch toward a collapse moment, by default the
+    # inflated-beam (Comer-Levy) value pi p r^3, twice the wrinkle moment. The
+    # exponential shape is a smooth surrogate that matches both anchor moments
+    # and the post-wrinkle slope at onset, not the exact Comer-Levy curve.
+    post_wrinkle_model: str = "linear"
+    collapse_moment_ratio: float = 2.0
 
     def __post_init__(self) -> None:
         positive = (self.pressure_kpa, self.radius_m, self.wrinkle_angle_rad)
@@ -32,6 +39,15 @@ class TubeBending:
             raise ValueError("Post-wrinkle stiffness fraction must be between zero and one.")
         if self.length_exponent not in (1, 2):
             raise ValueError("Length exponent must be 1 or 2.")
+        if self.post_wrinkle_model not in ("linear", "saturating"):
+            raise ValueError('Post-wrinkle model must be "linear" or "saturating".')
+        if not (math.isfinite(self.collapse_moment_ratio) and self.collapse_moment_ratio > 1):
+            raise ValueError("Collapse moment ratio must be finite and greater than one.")
+
+    @property
+    def collapse_moment_nm(self) -> float:
+        """Moment the saturating law approaches after wrinkling."""
+        return self.collapse_moment_ratio * self.wrinkle_moment_nm
 
     @property
     def wrinkle_moment_nm(self) -> float:
@@ -51,7 +67,12 @@ class TubeBending:
         slope = self.wrinkle_moment_nm / onset
         intact = np.minimum(magnitude, onset)
         wrinkled = np.maximum(magnitude - onset, 0)
-        torque = slope * (intact + self.post_wrinkle_stiffness_fraction * wrinkled)
+        if self.post_wrinkle_model == "linear":
+            torque = slope * (intact + self.post_wrinkle_stiffness_fraction * wrinkled)
+        else:
+            reserve = self.collapse_moment_nm - self.wrinkle_moment_nm
+            rate = self.post_wrinkle_stiffness_fraction * slope / reserve
+            torque = slope * intact + reserve * -np.expm1(-rate * wrinkled)
         return -torque * angle / np.maximum(magnitude, 1e-12)
 
 
@@ -100,8 +121,11 @@ class BucklingTruss:
         base: MujocoModel,
         bending: TubeBending,
         assembled_mass_kg: float | None = None,
+        bend_limit_rad: float = 1.22,
+        bend_limit_solref: tuple[float, float] = (0.004, 1.0),
     ):
         self.bending = bending
+        self.bend_limit_rad = bend_limit_rad
         if base.xml is None:
             raise ValueError("Tube buckling requires a realistic triangle truss with XML metadata.")
         root = ET.fromstring(base.xml)
@@ -185,8 +209,8 @@ class BucklingTruss:
                 type="ball",
                 damping="0.45",
                 limited="true",
-                range="0 1.22",
-                solreflimit="0.004 1",
+                range=_values((0, bend_limit_rad)),
+                solreflimit=_values(bend_limit_solref),
                 solimplimit="0.95 0.99 0.001",
             )
             ET.SubElement(

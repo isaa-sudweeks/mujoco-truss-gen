@@ -106,3 +106,65 @@ def test_variable_length_actuation_preserves_perimeter(base):
     np.testing.assert_allclose(final_perimeters, initial_perimeters, rtol=0, atol=0.005)
     assert not np.any(tube.data.warning.number)
     assert np.isfinite(tube.data.qpos).all()
+
+
+def _original_linear_torque(law, angle, length_ratio):
+    magnitude = np.linalg.norm(angle, axis=-1, keepdims=True)
+    onset = law.wrinkle_angles(length_ratio)[..., np.newaxis]
+    slope = law.wrinkle_moment_nm / onset
+    intact = np.minimum(magnitude, onset)
+    wrinkled = np.maximum(magnitude - onset, 0)
+    torque = slope * (intact + law.post_wrinkle_stiffness_fraction * wrinkled)
+    return -torque * angle / np.maximum(magnitude, 1e-12)
+
+
+def test_default_law_is_unchanged_bit_for_bit():
+    law = TubeBending(28, wrinkle_angle_rad=0.19)
+    rng = np.random.default_rng(0)
+    angles = rng.normal(scale=0.6, size=(64, 2))
+    ratios = rng.uniform(0.6, 1.4, size=64)
+    np.testing.assert_array_equal(
+        law.restoring_torque(angles, ratios), _original_linear_torque(law, angles, ratios)
+    )
+
+
+def test_saturating_law_respects_wrinkle_and_collapse_moments():
+    linear = TubeBending(28, wrinkle_angle_rad=0.19)
+    law = TubeBending(28, wrinkle_angle_rad=0.19, post_wrinkle_model="saturating")
+    assert law.collapse_moment_nm == pytest.approx(np.pi * 28e3 * 0.05**3)
+    theta = np.linspace(0, 3.0, 3001)
+    bends = np.column_stack((theta, np.zeros_like(theta)))
+    moment = -law.restoring_torque(bends)[:, 0]
+    # Identical before onset, monotone after, bounded by the collapse moment.
+    before = theta <= law.wrinkle_angle_rad
+    np.testing.assert_allclose(moment[before], -linear.restoring_torque(bends)[before, 0])
+    assert np.all(np.diff(moment) >= 0)
+    assert moment.max() < law.collapse_moment_nm
+    # The approach scale is (M_c - M_w) / (s k0); with s = 1 the slope is C1 at onset.
+    stiff = TubeBending(
+        28, wrinkle_angle_rad=0.19, post_wrinkle_model="saturating",
+        post_wrinkle_stiffness_fraction=1.0,
+    )
+    far = -stiff.restoring_torque(np.array([[5 * 0.19, 0.0]]))[0, 0]
+    assert 0.95 * stiff.collapse_moment_nm < far < stiff.collapse_moment_nm
+    # Post-wrinkle slope is continuous with the linear law at onset.
+    eps = 1e-6
+    onset = np.array([[law.wrinkle_angle_rad + eps, 0.0], [law.wrinkle_angle_rad, 0.0]])
+    slope = -np.diff(law.restoring_torque(onset)[:, 0])[0] / -eps
+    expected = law.post_wrinkle_stiffness_fraction * law.wrinkle_moment_nm / law.wrinkle_angle_rad
+    assert slope == pytest.approx(expected, rel=1e-3)
+    # Direction-independent magnitude.
+    rotated = np.column_stack((0.6 * theta, 0.8 * theta))
+    np.testing.assert_allclose(np.linalg.norm(law.restoring_torque(rotated), axis=1), moment)
+
+
+def test_bend_limit_settings_reach_the_model(base):
+    tube = BucklingTruss(
+        base, TubeBending(28), assembled_mass_kg=26, bend_limit_rad=1.0,
+        bend_limit_solref=(0.002, 1.0),
+    )
+    joint = tube.model.joint("tube_span_0_bend")
+    assert joint.range[1] == pytest.approx(1.0)
+    np.testing.assert_allclose(joint.solref, [0.002, 1.0])
+    default = BucklingTruss(base, TubeBending(28), assembled_mass_kg=26)
+    assert default.model.joint("tube_span_0_bend").range[1] == pytest.approx(1.22)

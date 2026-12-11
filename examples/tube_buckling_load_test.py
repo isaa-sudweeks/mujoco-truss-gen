@@ -177,8 +177,13 @@ class Video:
             raise RuntimeError("ffmpeg failed to write the simulation video.")
 
 
-def run_case(base, bending: TubeBending, paper_load, hold, video, records):
-    tube = BucklingTruss(base, bending, assembled_mass_kg=26.0)
+def run_case(
+    base, bending: TubeBending, paper_load, hold, video, records, bend_limit_deg=None, timestep=None
+):
+    limit = 1.22 if bend_limit_deg is None else np.radians(bend_limit_deg)
+    tube = BucklingTruss(base, bending, assembled_mass_kg=26.0, bend_limit_rad=limit)
+    if timestep is not None:
+        tube.model.opt.timestep = timestep
     tube.truss.reset(np.random.default_rng(1))
     pressure = bending.pressure_kpa
     top = np.array([tube.model.body(f"connector_ball_node_{i}").id for i in (4, 5, 6)])
@@ -251,6 +256,10 @@ def run_case(base, bending: TubeBending, paper_load, hold, video, records):
                         last_frame_time = tube.data.time
             if load == 0:
                 reference_height = height
+            # A collapse that starts in the last FOLD_HOLD_S of a step never
+            # trips the timer, so also judge each step by its final height.
+            if status == "Holding payload" and height_loss >= 1 - FOLD_HEIGHT_FRACTION:
+                status = "Fold criterion reached"
             if status in ("Holding payload", "Settling"):
                 last_stable = load
                 status = "Held"
@@ -317,6 +326,26 @@ def main():
     parser.add_argument(
         "--hold", type=float, default=1.50, help="Simulation seconds per load step."
     )
+    parser.add_argument(
+        "--post-wrinkle-model",
+        choices=("linear", "saturating"),
+        default="linear",
+        help="Saturating approaches the collapse moment pi p r^3.",
+    )
+    parser.add_argument(
+        "--post-wrinkle-slope",
+        type=float,
+        default=0.06,
+        help="Post-wrinkle slope as a fraction of the intact secant stiffness.",
+    )
+    parser.add_argument(
+        "--bend-limit-deg",
+        type=float,
+        help="Midspan joint limit (default 1.22 rad = 69.9). 150 keeps the limit from carrying load after a kink.",
+    )
+    parser.add_argument(
+        "--timestep", type=float, help="Override the 1 ms step (0.5 ms is converged)."
+    )
     parser.add_argument("--csv", type=Path)
     parser.add_argument("--video", type=Path, help="Write MP4 using MuJoCo OpenGL and ffmpeg.")
     args = parser.parse_args()
@@ -331,8 +360,19 @@ def main():
                 pressure,
                 wrinkle_angle_rad=args.wrinkle_angle,
                 length_exponent=args.length_exponent,
+                post_wrinkle_model=args.post_wrinkle_model,
+                post_wrinkle_stiffness_fraction=args.post_wrinkle_slope,
             )
-            run_case(base, bending, paper_load, args.hold, video, records)
+            run_case(
+                base,
+                bending,
+                paper_load,
+                args.hold,
+                video,
+                records,
+                bend_limit_deg=args.bend_limit_deg,
+                timestep=args.timestep,
+            )
     finally:
         if video:
             video.close()
