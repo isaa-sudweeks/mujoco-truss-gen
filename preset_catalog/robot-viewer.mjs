@@ -117,8 +117,8 @@ export class RobotViewer {
 
       close() {}
     };
-    // The viewer asks for a model when it starts (without a number) and when a message has the
-    // number of another one.
+    // The viewer asks for a model once it gets its first message (without a number) and when a
+    // message has the number of another model. So a robot has always been drawn by then.
     window.reloadModel = (id) => {
       if (id) this.#sendModel();
       else setTimeout(() => this.#sendModel());
