@@ -1,0 +1,25 @@
+:root { color-scheme: dark; font-family: ui-sans-serif, system-ui, sans-serif; background: #111318; color: #eef1f6; }
+* { box-sizing: border-box; }
+body { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100vh; height: 100dvh; margin: 0; }
+header, footer { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.2rem; padding: .8rem 1.2rem; }
+header { justify-content: space-between; }
+h1 { margin: 0; font-size: 1.1rem; overflow-wrap: anywhere; }
+nav { display: flex; flex-wrap: wrap; gap: .3rem 1rem; }
+nav a { color: #72d6a1; font-weight: 700; text-decoration: none; }
+main { position: relative; overflow: hidden; background: #b0c4dc; }
+canvas { position: absolute; top: 0; left: 0; }
+#stage { position: absolute; inset: 0; cursor: grab; touch-action: none; }
+#stage:active { cursor: grabbing; }
+dl { position: absolute; top: .8rem; left: 1.2rem; display: flex; gap: 1.4rem; margin: 0; padding: .6rem .9rem; border-radius: .6rem; background: rgba(17, 19, 24, .78); pointer-events: none; }
+dt { color: #aeb7c6; font-size: .8rem; }
+dd { margin: 0; font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+#status { position: absolute; bottom: .9rem; left: 50%; width: max-content; max-width: 90%; margin: 0; padding: .55rem .9rem; border-radius: .6rem; background: rgba(17, 19, 24, .82); text-align: center; transform: translateX(-50%); }
+#status:empty { display: none; }
+footer label { display: flex; align-items: center; gap: .45rem; }
+footer p { flex: 1 1 22rem; margin: 0; color: #aeb7c6; font-size: .88rem; }
+button, select { min-height: 2.5rem; padding: .4rem .8rem; border: 1px solid #3b4250; border-radius: .5rem; background: #20242d; color: inherit; font: inherit; }
+select { max-width: 15rem; }
+button { cursor: pointer; }
+.switch input { width: 1.25rem; height: 1.25rem; accent-color: #72d6a1; }
+:focus-visible { outline: 3px solid #72d6a1; outline-offset: 2px; }
+@media (max-width: 600px) { footer p { display: none; } header, footer { padding: .6rem .8rem; } dl { left: .8rem; } }

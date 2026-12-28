@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Watch one general controller drive any truss robot in the mujoco-truss-gen catalog.">
+  <title>Robot simulation · mujoco-truss-gen</title>
+  <link rel="stylesheet" href="robot.css">
+</head>
+<body>
+  <header>
+    <h1 id="title">Robot simulation</h1>
+    <nav aria-label="Primary navigation">
+      <a href="./">Preset catalog</a>
+      <a href="docs/">Docs</a>
+      <a id="live">Open in MuJoCo Live</a>
+    </nav>
+  </header>
+  <main>
+    <canvas id="canvas"></canvas>
+    <div id="stage" role="img" aria-label="Simulated robot. Drag to turn the view, scroll to zoom."></div>
+    <dl>
+      <div><dt>Rolled</dt><dd id="distance">0.0 m</dd></div>
+      <div><dt>Time</dt><dd id="time">0 s</dd></div>
+      <div><dt>Rigidity</dt><dd id="rigidity">100%</dd></div>
+    </dl>
+    <p id="status" role="status">Loading the simulator…</p>
+  </main>
+  <footer>
+    <label class="switch"><input id="controller" type="checkbox" checked disabled> Controller</label>
+    <button id="pause" type="button">Pause</button>
+    <button id="reset" type="button">Start over</button>
+    <button id="push" type="button" disabled>Push it</button>
+    <button id="home" type="button">Reset view</button>
+    <label>Speed
+      <select id="speed"><option value="1">1×</option><option value="2" selected>2×</option><option value="4">4×</option></select>
+    </label>
+    <label>Robot <select id="robot"></select></label>
+    <button id="random" type="button">Random robot</button>
+    <p>One neural network drives every robot here, and it was trained on only a few of them. Some roll away and some fall over.</p>
+  </footer>
+  <script type="module" src="robot-app.mjs"></script>
+</body>
+</html>

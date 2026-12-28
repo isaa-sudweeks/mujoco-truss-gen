@@ -11,7 +11,9 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "src/**"
+      - "tools/export_browser_viewer.py"
       - "tools/export_catalog_models.py"
+      - "tools/fetch_browser_mujoco.sh"
   pull_request:
     branches: [main]
     paths:
@@ -22,7 +24,9 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "src/**"
+      - "tools/export_browser_viewer.py"
       - "tools/export_catalog_models.py"
+      - "tools/fetch_browser_mujoco.sh"
   workflow_dispatch:
 
 permissions:
@@ -46,6 +50,8 @@ jobs:
           python -m pip install uv mkdocs==1.6.1
           cp -a preset_catalog site
           uv run --frozen --no-dev python tools/export_catalog_models.py site
+          tools/fetch_browser_mujoco.sh site
+          uv run --no-project --with mujoco==4.2.0 python tools/export_browser_viewer.py site
           python -m mkdocs build --strict --site-dir site/docs
 
       - name: Upload Pages artifact
