@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mujoco-truss-gen"
-version = "0.13.0"
+version = "0.12.7"
 description = "Tools for generating MuJoCo models and Gym-style environments for isoperimetric truss robots."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -84,6 +84,9 @@ packages = [
     "mujoco_truss_gen.mujoco_model",
 ]
 py-modules = ["generate_mujoco_model"]
+
+[tool.setuptools.package-data]
+"mujoco_truss_gen.mujoco_model" = ["preset_embeddings.json"]
 
 [tool.pytest.ini_options]
 minversion = "8.0"

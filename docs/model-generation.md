@@ -140,7 +140,10 @@ caller.
   structural edge lengths. Generated embeddings are finally transformed into a
   reproducible frame: a support face through `node_1` lies on `z = 0`,
   `node_1` is at the origin, and the second-highest numbered node on that face
-  lies on the positive x axis.
+  lies on the positive x axis. Named presets load the stored result of this
+  search from `preset_embeddings.json`, so they are identical on every machine.
+  Other graph labels run the search when called, and rounding can then change the
+  labeling, mirror image, or pose between machines.
 - `get_henneberg_routed_graph_definition(node_count, tube_count, scale=1.0, preset_index=1)`
   returns a curated routed continuous-tendon graph generated from Henneberg H1
   and H2 moves starting at `K4`. Named presets are
@@ -161,11 +164,10 @@ caller.
   accepted only if the selected coordinates pass an infinitesimal-rigidity rank
   gate using the 3D rigidity matrix. Worst case rigidity index is still used to
   choose the best embedding candidate, but it is a quality score rather than the
-  hard indexed-preset acceptance criterion. One shape can be labeled in several
-  equivalent ways, so one labeling and one mirror image are chosen by a fixed rule
-  on the node distances. This keeps rounding differences between machines from
-  changing which node gets which position. The final coordinates use the same
-  reproducible `node_1` ground-face frame as the Usevitch graph presets.
+  hard indexed-preset acceptance criterion. The final coordinates use the same
+  reproducible `node_1` ground-face frame as the Usevitch graph presets. The
+  coordinates and routes of every variant are stored in `preset_embeddings.json`
+  rather than searched for at load time, so they are identical on every machine.
 - `get_perimeter(node_dict, triangle_dict)` computes each triangle perimeter
   from the first three vertices.
 - `save_xml(spec, filename)` writes `spec.to_xml()` to disk and returns the

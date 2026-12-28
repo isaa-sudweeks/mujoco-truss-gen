@@ -6,7 +6,6 @@ from copy import deepcopy
 from itertools import combinations
 
 import mujoco
-import networkx as nx
 import numpy as np
 import pytest
 
@@ -401,53 +400,75 @@ def test_henneberg_indexed_presets_can_select_distinct_configurations() -> None:
     assert preset_module._rigidity_matrix_rank(high_index_coordinates, high_index_edges) == 18
 
 
-def test_henneberg_labels_do_not_depend_on_which_equivalent_embedding_wins() -> None:
-    graph = next(
-        candidate
-        for candidate in preset_module._henneberg_graphs_by_node_count(8)[8]
-        if candidate.number_of_edges() % 2 == 0
-        and preset_module._minimum_trail_count(candidate) == 2
-    )
-    edges = preset_module._sorted_graph_edges(graph)
-    shape = np.random.default_rng(0).normal(size=(8, 3))
-    expected = preset_module._canonical_henneberg_labels(graph, shape, edges)
-    matcher = nx.isomorphism.GraphMatcher(graph, graph)
-    labelings = [
-        [mapping[node] for node in range(8)] for mapping in matcher.isomorphisms_iter()
-    ]
-    assert len(labelings) == 8
+def test_generated_presets_load_without_searching(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(*args: object, **kwargs: object) -> None:
+        raise AssertionError("A named preset ran an embedding search.")
 
-    for labeling in labelings:
-        for reflection in ([1.0, 1.0, 1.0], [-1.0, 1.0, 1.0]):
-            relabeled = shape[labeling] * np.array(reflection)
-            np.testing.assert_allclose(
-                preset_module._canonical_henneberg_labels(graph, relabeled, edges),
-                expected,
-                atol=1e-9,
-            )
+    for name in (
+        "_best_usevitch_embedding",
+        "_search_henneberg_routed_graph",
+        "_henneberg_graphs_by_node_count",
+    ):
+        monkeypatch.setattr(preset_module, name, fail)
+    preset_module._selected_henneberg_routed_graph.cache_clear()
+
+    for preset_name in PRESETS:
+        if preset_name == "henneberg_n8_2tube_188":
+            with pytest.raises(ValueError, match="rank gate"):
+                get_preset_definition(preset_name)
+            continue
+        get_preset_definition(preset_name)
 
 
-def test_ground_face_frame_ignores_rounding_between_equivalent_choices() -> None:
-    # node_1 is inside a cube of the other nodes, so many faces and both ways up tie.
-    corners = np.array(np.meshgrid([-1.0, 1.0], [-1.0, 1.0], [-1.0, 1.0])).reshape(3, -1).T
-    coordinates = np.vstack((np.zeros(3), corners))
-    expected = preset_module._align_node_one_ground_face(coordinates, ())
-    for seed in range(10):
-        noise = 1e-7 * np.random.default_rng(seed).normal(size=coordinates.shape)
-        np.testing.assert_allclose(
-            preset_module._align_node_one_ground_face(coordinates + noise, ()),
-            expected,
-            atol=1e-5,
-        )
+def test_stored_embeddings_match_their_graphs() -> None:
+    stored = preset_module._stored_embeddings()
+    usevitch_labels = {str(label) for label in preset_module.USEVITCH_GRAPH_LABELS}
+    assert set(stored["usevitch"]) == usevitch_labels
+    for label, nodes in stored["usevitch"].items():
+        node_count = preset_module._node_count_from_usevitch_label(int(label))
+        edges = tuple(sorted(preset_module._usevitch_edges_from_label(int(label), node_count)))
+        _assert_stored_embedding(np.array(nodes), node_count, edges)
+
+    graphs_by_node_count = preset_module._henneberg_graphs_by_node_count(8)
+    seen = set()
+    for (node_count, tube_count), variant_count in HENNEBERG_PRESET_VARIANT_COUNTS.items():
+        graphs = [
+            graph
+            for graph in graphs_by_node_count[node_count]
+            if preset_module._minimum_trail_count(graph) == tube_count
+            and graph.number_of_edges() % tube_count == 0
+        ]
+        assert len(graphs) == variant_count
+        for preset_index, graph in enumerate(graphs, start=1):
+            key = f"n{node_count}_{tube_count}tube_{preset_index}"
+            seen.add(key)
+            preset = stored["henneberg"][key]
+            if key == "n8_2tube_188":
+                assert preset is None
+                continue
+            edges = preset_module._sorted_graph_edges(graph)
+            route_edges = [
+                tuple(sorted(edge))
+                for route in preset["routes"]
+                for edge in zip(route, route[1:], strict=False)
+            ]
+            assert tuple(sorted(route_edges)) == edges
+            assert len({len(route) for route in preset["routes"]}) == 1
+            assert len(preset["routes"]) == tube_count
+            _assert_stored_embedding(np.array(preset["nodes"]), node_count, edges)
+    assert seen == set(stored["henneberg"])
 
 
-def test_henneberg_preset_labels_are_pinned() -> None:
-    nodes, _ = get_preset_definition("henneberg_n8_2tube_1")
-    coordinates = _node_coordinates(nodes, 8)
-    distances = np.linalg.norm(coordinates[1:] - coordinates[0], axis=1)
-    np.testing.assert_allclose(
-        distances, [1.096, 0.906, 1.065, 0.969, 0.933, 1.028, 0.951], atol=2e-3
-    )
+def _assert_stored_embedding(
+    coordinates: np.ndarray,
+    node_count: int,
+    edges: tuple[tuple[int, int], ...],
+) -> None:
+    assert coordinates.shape == (node_count, 3)
+    assert np.mean(preset_module._edge_lengths(coordinates, edges)) == pytest.approx(1.0)
+    assert preset_module._rigidity_matrix_rank(coordinates, edges) == 3 * node_count - 6
+    np.testing.assert_allclose(coordinates[0], np.zeros(3), atol=1e-9)
+    assert np.sum(np.abs(coordinates[:, 2]) < 1e-8) >= 3
 
 
 def test_henneberg_preset_definitions_are_deep_copied() -> None:
