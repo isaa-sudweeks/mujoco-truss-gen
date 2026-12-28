@@ -157,10 +157,35 @@ Use `--realistic` for realistic connector geometry, `--overwrite` to rebuild exi
 entries, or `--include-aliases` to include the unsuffixed Henneberg names that alias
 variant `_1`.
 
-Click a preset thumbnail on the published catalog to open its simulation in
-MuJoCo Live in a new tab. The GitHub Pages workflow exports the MJCF for every
-rendered preset using the scale and geometry settings saved in the catalog
-manifest. The browser runs the physics and provides MuJoCo's viewer controls.
+Click a preset thumbnail on the published catalog to watch one general
+controller drive that robot. The page runs MuJoCo's WebAssembly build and the
+controller in the browser and draws the robot with MuJoCo's own web viewer.
+Buttons switch the controller off, pause, start over, push the robot, or pick
+another one. Each robot page also links to the same model in MuJoCo Live. The
+GitHub Pages workflow exports the MJCF and control graph of every rendered
+preset, using the scale and geometry settings saved in the catalog manifest.
+
+The physics uses the MuJoCo version that this package pins. The web viewer only
+ships with MuJoCo 4, so a separate step adds it and hands it nothing but poses.
+
+The controller is the GNN actor from
+[GNN-SAC](https://github.com/isaa-sudweeks/GNN-SAC). To publish or replace it,
+export a checkpoint with PyTorch installed and commit the result. Without that
+file the robots stand still:
+
+```bash
+python tools/export_live_controller.py eval_step_N.agent.pt preset_catalog/controller.safetensors
+```
+
+To try the robot pages locally, build the site in a new folder and serve it:
+
+```bash
+cp -a preset_catalog site
+python tools/export_catalog_models.py site
+tools/fetch_browser_mujoco.sh site
+uv run --no-project --with mujoco==4.2.0 python tools/export_browser_viewer.py site
+python -m http.server --directory site
+```
 
 The same site includes an interactive [terrain explorer](https://isaa-sudweeks.github.io/mujoco-truss-gen/terrain.html)
 that previews every height-field family and produces a copyable `TerrainConfig`.
