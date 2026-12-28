@@ -187,6 +187,7 @@ USEVITCH_MDS_MAX_ITERATIONS = 300
 USEVITCH_MDS_TOLERANCE = 1e-9
 USEVITCH_WCRI_TIE_RELATIVE_TOLERANCE = 0.01
 EMBEDDING_GROUND_FACE_TOLERANCE = 1e-9
+EMBEDDING_GROUND_FACE_TIE_TOLERANCE = 1e-3
 
 HENNEBERG_PRESET_SPECS: tuple[tuple[int, int], ...] = (
     (5, 1),
@@ -215,6 +216,8 @@ HENNEBERG_NONEDGE_DISTANCE = 1.6
 HENNEBERG_RIGIDITY_THRESHOLD = 1e-4
 HENNEBERG_LAYOUT_ITERATIONS = 250
 HENNEBERG_LAYOUT_REFINEMENT_EVALUATIONS = 400
+HENNEBERG_LABEL_LENGTH_TOLERANCE = 1e-3
+HENNEBERG_LABEL_VOLUME_TOLERANCE = 1e-2
 
 
 def get_usevitch_graph_definition(
@@ -647,9 +650,16 @@ def _select_node_one_ground_face(
             _, min_z = alignment
             if min_z >= -EMBEDDING_GROUND_FACE_TOLERANCE:
                 return face
-            fallback = (min_z, face)
-            if best_fallback is None or fallback > best_fallback:
-                best_fallback = fallback
+            # Symmetric shapes have equally good faces whose heights differ only by rounding.
+            if (
+                best_fallback is None
+                or min_z > best_fallback[0] + EMBEDDING_GROUND_FACE_TIE_TOLERANCE
+                or (
+                    min_z >= best_fallback[0] - EMBEDDING_GROUND_FACE_TIE_TOLERANCE
+                    and face > best_fallback[1]
+                )
+            ):
+                best_fallback = (min_z, face)
 
     if best_fallback is None:
         return None
@@ -709,12 +719,19 @@ def _align_to_ground_face(
         basis = np.column_stack((x_axis, y_axis, z_axis))
         aligned = shifted @ basis
         min_z = float(np.min(aligned[:, 2]))
-        total_z = float(np.sum(aligned[:, 2]))
-        alignments.append((min_z, total_z, aligned))
+        mean_z = float(np.mean(aligned[:, 2]))
+        alignments.append((min_z, mean_z, aligned))
 
     if not alignments:
         raise ValueError("Cannot construct a ground-face frame.")
-    min_z, _, aligned = max(alignments, key=lambda option: (option[0], option[1]))
+    min_z, mean_z, aligned = alignments[0]
+    for other_min_z, other_mean_z, other_aligned in alignments[1:]:
+        # A symmetric shape can sit equally well either way up, apart from rounding.
+        difference = other_min_z - min_z
+        if abs(difference) <= EMBEDDING_GROUND_FACE_TIE_TOLERANCE:
+            difference = other_mean_z - mean_z - EMBEDDING_GROUND_FACE_TIE_TOLERANCE
+        if difference > 0.0:
+            min_z, mean_z, aligned = other_min_z, other_mean_z, other_aligned
     return aligned, min_z
 
 
@@ -1126,7 +1143,51 @@ def _best_henneberg_embedding(
 
     if best_coordinates is None:
         raise ValueError("Could not embed Henneberg graph.")
-    return best_coordinates
+    return _canonical_henneberg_labels(graph, best_coordinates, edges)
+
+
+def _canonical_henneberg_labels(
+    graph: nx.Graph,
+    coordinates: np.ndarray,
+    edges: tuple[tuple[int, int], ...],
+) -> np.ndarray:
+    """Pick one labeling and one mirror image of a shape by a rule that ignores rounding.
+
+    Graph automorphisms and reflections of a shape have the same rigidity index, so the
+    embedding search returns whichever one rounding favors on a given machine. This compares
+    the edge lengths from the last edge to the first, then the other node distances, and keeps
+    the labeling with the smaller value at the first difference. It then makes the first
+    tetrahedron of nodes that is not flat positively oriented.
+    """
+    node_names = tuple(sorted(graph.nodes()))
+    node_index = {node: index for index, node in enumerate(node_names)}
+    matcher = nx.isomorphism.GraphMatcher(graph, graph)
+    labelings = np.array(
+        sorted(
+            [node_index[mapping[node]] for node in node_names]
+            for mapping in matcher.isomorphisms_iter()
+        )
+    )
+    edge_pairs = [(node_index[a], node_index[b]) for a, b in reversed(edges)]
+    other_pairs = [
+        pair for pair in combinations(range(len(node_names)), 2) if pair not in edge_pairs
+    ]
+    first, second = np.array(edge_pairs + other_pairs).T
+    distances = np.linalg.norm(
+        coordinates[labelings[:, second]] - coordinates[labelings[:, first]], axis=2
+    )
+    kept = np.arange(len(labelings))
+    for column in distances.T:
+        kept = kept[column[kept] <= np.min(column[kept]) + HENNEBERG_LABEL_LENGTH_TOLERANCE]
+    labeled = coordinates[labelings[kept[0]]]
+
+    for corner, *others in combinations(range(len(node_names)), 4):
+        volume = np.linalg.det(labeled[others] - labeled[corner])
+        if abs(volume) > HENNEBERG_LABEL_VOLUME_TOLERANCE:
+            if volume < 0:
+                labeled = labeled * np.array([1.0, -1.0, 1.0])
+            break
+    return _normalize_henneberg_embedding(labeled, edges)
 
 
 def _refine_henneberg_embedding(

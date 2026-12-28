@@ -161,7 +161,10 @@ caller.
   accepted only if the selected coordinates pass an infinitesimal-rigidity rank
   gate using the 3D rigidity matrix. Worst case rigidity index is still used to
   choose the best embedding candidate, but it is a quality score rather than the
-  hard indexed-preset acceptance criterion. The final coordinates use the same
+  hard indexed-preset acceptance criterion. One shape can be labeled in several
+  equivalent ways, so one labeling and one mirror image are chosen by a fixed rule
+  on the node distances. This keeps rounding differences between machines from
+  changing which node gets which position. The final coordinates use the same
   reproducible `node_1` ground-face frame as the Usevitch graph presets.
 - `get_perimeter(node_dict, triangle_dict)` computes each triangle perimeter
   from the first three vertices.

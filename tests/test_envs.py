@@ -6,6 +6,7 @@ from copy import deepcopy
 from itertools import combinations
 
 import mujoco
+import networkx as nx
 import numpy as np
 import pytest
 
@@ -398,6 +399,55 @@ def test_henneberg_indexed_presets_can_select_distinct_configurations() -> None:
         preset_module._triangular_faces_through_node_one(8, high_index_edges),
     )
     assert preset_module._rigidity_matrix_rank(high_index_coordinates, high_index_edges) == 18
+
+
+def test_henneberg_labels_do_not_depend_on_which_equivalent_embedding_wins() -> None:
+    graph = next(
+        candidate
+        for candidate in preset_module._henneberg_graphs_by_node_count(8)[8]
+        if candidate.number_of_edges() % 2 == 0
+        and preset_module._minimum_trail_count(candidate) == 2
+    )
+    edges = preset_module._sorted_graph_edges(graph)
+    shape = np.random.default_rng(0).normal(size=(8, 3))
+    expected = preset_module._canonical_henneberg_labels(graph, shape, edges)
+    matcher = nx.isomorphism.GraphMatcher(graph, graph)
+    labelings = [
+        [mapping[node] for node in range(8)] for mapping in matcher.isomorphisms_iter()
+    ]
+    assert len(labelings) == 8
+
+    for labeling in labelings:
+        for reflection in ([1.0, 1.0, 1.0], [-1.0, 1.0, 1.0]):
+            relabeled = shape[labeling] * np.array(reflection)
+            np.testing.assert_allclose(
+                preset_module._canonical_henneberg_labels(graph, relabeled, edges),
+                expected,
+                atol=1e-9,
+            )
+
+
+def test_ground_face_frame_ignores_rounding_between_equivalent_choices() -> None:
+    # node_1 is inside a cube of the other nodes, so many faces and both ways up tie.
+    corners = np.array(np.meshgrid([-1.0, 1.0], [-1.0, 1.0], [-1.0, 1.0])).reshape(3, -1).T
+    coordinates = np.vstack((np.zeros(3), corners))
+    expected = preset_module._align_node_one_ground_face(coordinates, ())
+    for seed in range(10):
+        noise = 1e-7 * np.random.default_rng(seed).normal(size=coordinates.shape)
+        np.testing.assert_allclose(
+            preset_module._align_node_one_ground_face(coordinates + noise, ()),
+            expected,
+            atol=1e-5,
+        )
+
+
+def test_henneberg_preset_labels_are_pinned() -> None:
+    nodes, _ = get_preset_definition("henneberg_n8_2tube_1")
+    coordinates = _node_coordinates(nodes, 8)
+    distances = np.linalg.norm(coordinates[1:] - coordinates[0], axis=1)
+    np.testing.assert_allclose(
+        distances, [1.096, 0.906, 1.065, 0.969, 0.933, 1.028, 0.951], atol=2e-3
+    )
 
 
 def test_henneberg_preset_definitions_are_deep_copied() -> None:
